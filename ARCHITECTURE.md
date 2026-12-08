@@ -323,7 +323,7 @@ Food Delivery API — серверная часть агрегатора дос�
 | PATCH | `/api/v1/orders/{orderId}/courier` | Назначить или заменить курьера | `admin` | `200 OK` |
 | PATCH | `/api/v1/users/{userId}` | Изменить роль пользователя | `admin` | `200 OK` |
 
-`GET /api/v1/health` также возвращает `503 Service Unavailable` с состоянием `DOWN`, если PostgreSQL недоступен. Алиас `/health` предусмотрен для инфраструктуры в ЛР №3–4.
+Оба маршрута, `GET /api/v1/health` и инфраструктурный `GET /health`, выполняют запрос к настроенной БД. При недоступности PostgreSQL они возвращают `503 Service Unavailable` с состоянием `DOWN`.
 
 ## Обновление статусов через WebSocket
 

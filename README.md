@@ -34,11 +34,10 @@
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env
 python -m app.main
 ```
 
-Локальный `.env` задаёт `APP_NAME`, `APP_ENV`, `APP_VERSION` и `HTTP_PORT`. Переменные процесса имеют приоритет над значениями файла. Для запуска без тестовых зависимостей достаточно `requirements.txt`.
+Для запуска без PostgreSQL оставьте переменные подключения `DB_*` незаданными в окружении и локальном `.env`. В `.env` можно задать `APP_NAME`, `APP_ENV`, `APP_VERSION` и `HTTP_PORT`. Переменные процесса имеют приоритет над значениями файла. Для запуска без тестовых зависимостей достаточно `requirements.txt`.
 
 В другом терминале проверьте ответ и запустите тесты в активированном окружении:
 
@@ -56,17 +55,43 @@ python -m pytest -q
 ```powershell
 docker build -t food-delivery-api:latest .
 docker images food-delivery-api:latest
-docker run -d --name food-delivery-api-lab4 -p 8080:8080 --env-file .env.example food-delivery-api:latest
+docker run -d --name food-delivery-api-lab4 -p 8080:8080 food-delivery-api:latest
 docker ps --filter name=food-delivery-api-lab4
 docker logs food-delivery-api-lab4
 curl.exe -i http://localhost:8080/api/v1/health
 ```
 
-Файл `.env.example` передаётся при запуске. При изменении `HTTP_PORT` укажите новый порт контейнера справа в аргументе `-p`. После проверки остановите и удалите тестовый контейнер:
+При изменении порта хоста укажите его слева в аргументе `-p`. После проверки остановите и удалите тестовый контейнер:
 
 ```powershell
 docker stop food-delivery-api-lab4
 docker rm food-delivery-api-lab4
+```
+
+## ЛР №5. PostgreSQL и Docker Compose
+
+Если локального `.env` ещё нет, скопируйте `.env.example` и задайте собственный пароль вместо `change_me`. Используйте плагин `docker compose`.
+
+```powershell
+docker compose up --build -d
+docker compose ps -a
+docker compose logs db migrate app
+docker compose exec db psql -U food_delivery -d food_delivery -c '\dt' -c 'SELECT version, dirty FROM schema_migrations;'
+curl.exe -i http://localhost:8080/health
+```
+
+Если вы изменили `DB_USER` или `DB_NAME` в `.env`, подставьте эти значения в аргументы `psql`. PostgreSQL должен быть `healthy`, мигратор должен завершиться с кодом 0. В `schema_migrations` ожидаются `version = 1` и `dirty = f`. В Compose приложение подключается к `db:5432`. Для запуска Python с хоста укажите `DB_HOST=127.0.0.1` и `DB_PORT`, равный опубликованному `DB_HOST_PORT`. Если Compose уже занял `HTTP_PORT`, задайте другой HTTP-порт для локального процесса.
+
+Оба маршрута, `/health` и `/api/v1/health`, возвращают `200` с `database: UP` после успешного SQL-запроса, либо `503` с `status: DOWN` и `database: DOWN`. Проверить восстановление можно остановкой и запуском `db` через `docker compose stop db` и `docker compose start db`, повторяя HTTP-запрос после каждой команды. Данные в именованном томе сохраняются после `docker compose down` и нового `docker compose up -d`.
+
+Для проверки отката используйте только отдельный учебный Compose-проект с пустой базой или тестовыми данными. Команда `down 1` удаляет таблицы и их содержимое. Если проект запущен с `-p`, передайте то же имя во всех командах.
+
+```powershell
+docker compose stop app
+docker compose run --rm migrate down 1
+docker compose exec db psql -U food_delivery -d food_delivery -c '\dt'
+docker compose run --rm migrate up
+docker compose up -d
 ```
 
 ## Прогресс
@@ -77,7 +102,7 @@ docker rm food-delivery-api-lab4
 | 2 | REST API и OpenAPI | Контракт спроектирован |
 | 3 | Структура приложения, конфигурация и health endpoint | Реализована |
 | 4 | Контейнеризация приложения | Реализована |
-| 5 | PostgreSQL, миграции и Docker Compose | Запланирована |
+| 5 | PostgreSQL, миграции и Docker Compose | Реализована |
 | 6 | Репозитории и интеграционные тесты | Запланирована |
 | 7 | Сервисы, CRUD и модульные тесты | Запланирована |
 | 8 | Валидация и централизованные ошибки | Запланирована |

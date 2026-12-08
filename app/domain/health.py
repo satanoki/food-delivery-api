@@ -7,5 +7,5 @@ class Health:
     service: str
     version: str
     uptime_seconds: int
-    status: Literal["UP"] = "UP"
-    database: Literal["NOT_CONFIGURED"] = "NOT_CONFIGURED"
+    status: Literal["UP", "DOWN"] = "UP"
+    database: Literal["NOT_CONFIGURED", "UP", "DOWN"] = "NOT_CONFIGURED"
