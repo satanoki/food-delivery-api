@@ -33,13 +33,17 @@ class PostgresOrderRepository(PostgresRepository[Order]):
     def list(
         self, limit: int, offset: int, *, customer_id: UUID | None = None,
         restaurant_id: UUID | None = None, courier_id: UUID | None = None,
-        status: OrderStatus | None = None,
+        status: OrderStatus | None = None, owner_id: UUID | None = None,
     ) -> list[Order]:
         filters = (
             (SQL("customer_id = %s"), customer_id),
             (SQL("restaurant_id = %s"), restaurant_id),
             (SQL("courier_id = %s"), courier_id),
             (SQL("status = %s"), status.value if status is not None else None),
+            (
+                SQL("restaurant_id IN (SELECT id FROM restaurants WHERE owner_id = %s)"),
+                owner_id,
+            ),
         )
         conditions = [predicate for predicate, value in filters if value is not None]
         parameters = tuple(value for _, value in filters if value is not None)

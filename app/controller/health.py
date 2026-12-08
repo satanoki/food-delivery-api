@@ -1,7 +1,6 @@
 from typing import Annotated
-from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from app.dto.health import HealthResponse, HealthUnavailableResponse
@@ -28,16 +27,12 @@ def get_health_service(request: Request) -> HealthService:
     },
 )
 def get_health(
-    response: Response,
     service: Annotated[HealthService, Depends(get_health_service)],
 ) -> HealthResponse | JSONResponse:
-    request_id = str(uuid4())
     health = service.get_health()
     if health.status == "DOWN":
         return JSONResponse(
             status_code=503,
             content=HealthUnavailableResponse.model_validate(health).model_dump(),
-            headers={"X-Request-ID": request_id},
         )
-    response.headers["X-Request-ID"] = request_id
     return HealthResponse.model_validate(health)

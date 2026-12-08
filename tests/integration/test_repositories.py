@@ -1,4 +1,3 @@
-import os
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -6,34 +5,9 @@ import pytest
 from fastapi.encoders import jsonable_encoder
 from psycopg import errors
 
-from app.config import Settings
 from app.domain.errors import ErrAlreadyExists, ErrConflict, ErrInvalidInput, ErrNotFound
 from app.domain.models import OrderStatus, UserRole
-from app.repository.database import connect_database
 from app.repository.postgres import create_repositories
-
-
-@pytest.fixture(scope="session")
-def pool():
-    test_database = os.getenv("TEST_DB_NAME")
-    if not test_database:
-        pytest.skip("Set TEST_DB_NAME to a separate migrated PostgreSQL database")
-
-    settings = Settings()
-    if test_database == settings.db_name:
-        pytest.fail("TEST_DB_NAME must differ from DB_NAME")
-    if not settings.db_host:
-        pytest.fail("PostgreSQL connection settings are required")
-    test_settings = settings.model_copy(update={
-        "db_host": "127.0.0.1",
-        "db_port": settings.db_host_port,
-        "db_name": test_database,
-    })
-    database_pool = connect_database(test_settings)
-    try:
-        yield database_pool
-    finally:
-        database_pool.close()
 
 
 @pytest.fixture

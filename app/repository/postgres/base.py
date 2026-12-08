@@ -23,7 +23,8 @@ DATABASE_ERRORS = {
 def page_parameters(limit: int, offset: int) -> tuple[int, int]:
     if limit < 1 or offset < 0:
         raise ErrInvalidInput("limit must be positive and offset must be non-negative")
-    return min(limit, 100), offset
+    # PostgreSQL parses OFFSET as bigint; larger offsets also denote an empty page.
+    return min(limit, 100), min(offset, 2**63 - 1)
 
 
 class PostgresRepository(Generic[Entity]):

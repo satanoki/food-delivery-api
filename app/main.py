@@ -7,10 +7,15 @@ from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings
-from app.controller.health import router
+from app.controller.catalog import router as catalog_router
+from app.controller.errors import configure_errors
+from app.controller.health import router as health_router
+from app.controller.orders import router as order_router
 from app.repository.database import connect_database, database_is_available
-from app.repository.postgres import create_repositories
+from app.repository.postgres import create_repositories, repository_transaction
+from app.service.catalog import CatalogService
 from app.service.health import HealthService
+from app.service.orders import OrderService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,7 +25,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pool = await run_in_threadpool(connect_database, settings) if settings.db_host else None
         try:
-            app.state.repositories = create_repositories(pool) if pool is not None else None
+            repos = create_repositories(pool) if pool is not None else None
+            app.state.repositories = repos
+            app.state.catalog_service = None
+            app.state.order_service = None
+            if repos is not None:
+                transaction = partial(repository_transaction, pool)
+                app.state.catalog_service = CatalogService(repos, transaction)
+                app.state.order_service = OrderService(repos, transaction)
             check_database = partial(database_is_available, pool) if pool is not None else None
             app.state.health_service = HealthService(
                 settings.app_name, settings.app_version, check_database
@@ -31,7 +43,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await run_in_threadpool(pool.close)
 
     app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
-    app.include_router(router)
+    configure_errors(app)
+    app.include_router(health_router)
+    app.include_router(catalog_router)
+    app.include_router(order_router)
     return app
 
 

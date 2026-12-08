@@ -26,8 +26,11 @@ class PostgresUserRepository(PostgresRepository[User]):
             (email, password_hash, full_name, role.value),
         )
 
-    def get_by_id(self, entity_id: UUID | str) -> User:
-        return self._one(f"SELECT {USER_COLUMNS} FROM users WHERE id = %s", (entity_id,))
+    def get_by_id(self, entity_id: UUID | str, *, for_share: bool = False) -> User:
+        query = f"SELECT {USER_COLUMNS} FROM users WHERE id = %s"
+        if for_share:
+            query += " FOR SHARE"
+        return self._one(query, (entity_id,))
 
     def get_by_email(self, email: str) -> User:
         return self._one(f"SELECT {USER_COLUMNS} FROM users WHERE email = %s", (email,))
@@ -69,16 +72,26 @@ class PostgresRestaurantRepository(PostgresRepository[Restaurant]):
             (owner_id, name, address, description, is_active),
         )
 
-    def get_by_id(self, entity_id: UUID | str, *, for_share: bool = False) -> Restaurant:
+    def get_by_id(
+        self, entity_id: UUID | str, *, for_share: bool = False, for_update: bool = False,
+    ) -> Restaurant:
         query = f"SELECT {RESTAURANT_COLUMNS} FROM restaurants WHERE id = %s"
-        if for_share:
+        if for_update:
+            query += " FOR UPDATE"
+        elif for_share:
             query += " FOR SHARE"
         return self._one(query, (entity_id,))
 
-    def list(self, limit: int, offset: int) -> list[Restaurant]:
+    def list(
+        self, limit: int, offset: int, *, active_only: bool = False, owner_id: UUID | None = None,
+    ) -> list[Restaurant]:
         return self._many(
-            f"SELECT {RESTAURANT_COLUMNS} FROM restaurants ORDER BY created_at, id LIMIT %s OFFSET %s",
-            page_parameters(limit, offset),
+            f"""
+            SELECT {RESTAURANT_COLUMNS} FROM restaurants
+            WHERE (NOT %s OR is_active) AND (%s::uuid IS NULL OR owner_id = %s)
+            ORDER BY created_at, id LIMIT %s OFFSET %s
+            """,
+            (active_only, owner_id, owner_id, *page_parameters(limit, offset)),
         )
 
     def update(self, entity: Restaurant) -> None:
@@ -124,13 +137,16 @@ class PostgresMenuItemRepository(PostgresRepository[MenuItem]):
             page_parameters(limit, offset),
         )
 
-    def list_by_restaurant(self, restaurant_id: UUID, limit: int, offset: int) -> list[MenuItem]:
+    def list_by_restaurant(
+        self, restaurant_id: UUID, limit: int, offset: int, *, available_only: bool = False,
+    ) -> list[MenuItem]:
         return self._many(
             f"""
-            SELECT {MENU_COLUMNS} FROM menu_items WHERE restaurant_id = %s
+            SELECT {MENU_COLUMNS} FROM menu_items
+            WHERE restaurant_id = %s AND (NOT %s OR is_available)
             ORDER BY created_at, id LIMIT %s OFFSET %s
             """,
-            (restaurant_id, *page_parameters(limit, offset)),
+            (restaurant_id, available_only, *page_parameters(limit, offset)),
         )
 
     def update(self, entity: MenuItem) -> None:

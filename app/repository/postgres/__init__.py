@@ -1,3 +1,8 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from psycopg_pool import ConnectionPool
+
 from app.repository.interfaces import Repositories
 from app.repository.postgres.base import ConnectionSource
 from app.repository.postgres.catalog import (
@@ -17,3 +22,8 @@ def create_repositories(source: ConnectionSource) -> Repositories:
         order_items=PostgresOrderItemRepository(source),
         order_status_history=PostgresOrderStatusHistoryRepository(source),
     )
+
+@contextmanager
+def repository_transaction(pool: ConnectionPool) -> Iterator[Repositories]:
+    with pool.connection() as connection:
+        yield create_repositories(connection)

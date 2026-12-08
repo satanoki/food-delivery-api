@@ -12,3 +12,11 @@ class ErrConflict(Exception):
 
 class ErrInvalidInput(Exception):
     pass
+
+
+class ErrUnauthorized(Exception):
+    pass
+
+
+class ErrForbidden(Exception):
+    pass

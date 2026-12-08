@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol, TypeVar
+from typing import Callable, ContextManager, Protocol, TypeVar
 from uuid import UUID
 
 from app.domain.models import (
@@ -24,6 +24,8 @@ class UserRepository(CrudRepository[User], Protocol):
 
     def get_by_email(self, email: str) -> User: ...
 
+    def get_by_id(self, entity_id: UUID | str, *, for_share: bool = False) -> User: ...
+
 
 class RestaurantRepository(CrudRepository[Restaurant], Protocol):
     def create(
@@ -31,7 +33,13 @@ class RestaurantRepository(CrudRepository[Restaurant], Protocol):
         is_active: bool = True,
     ) -> Restaurant: ...
 
-    def get_by_id(self, entity_id: UUID | str, *, for_share: bool = False) -> Restaurant: ...
+    def get_by_id(
+        self, entity_id: UUID | str, *, for_share: bool = False, for_update: bool = False,
+    ) -> Restaurant: ...
+
+    def list(
+        self, limit: int, offset: int, *, active_only: bool = False, owner_id: UUID | None = None,
+    ) -> list[Restaurant]: ...
 
 
 class MenuItemRepository(CrudRepository[MenuItem], Protocol):
@@ -42,7 +50,9 @@ class MenuItemRepository(CrudRepository[MenuItem], Protocol):
 
     def get_by_id(self, entity_id: UUID | str, *, for_share: bool = False) -> MenuItem: ...
 
-    def list_by_restaurant(self, restaurant_id: UUID, limit: int, offset: int) -> list[MenuItem]: ...
+    def list_by_restaurant(
+        self, restaurant_id: UUID, limit: int, offset: int, *, available_only: bool = False,
+    ) -> list[MenuItem]: ...
 
 
 class OrderRepository(Protocol):
@@ -53,7 +63,7 @@ class OrderRepository(Protocol):
     def list(
         self, limit: int, offset: int, *, customer_id: UUID | None = None,
         restaurant_id: UUID | None = None, courier_id: UUID | None = None,
-        status: OrderStatus | None = None,
+        status: OrderStatus | None = None, owner_id: UUID | None = None,
     ) -> list[Order]: ...
 
     def update_status(self, order_id: UUID, status: OrderStatus) -> None: ...
@@ -86,3 +96,6 @@ class Repositories:
     orders: OrderRepository
     order_items: OrderItemRepository
     order_status_history: OrderStatusHistoryRepository
+
+
+RepositoryTransaction = Callable[[], ContextManager[Repositories]]
