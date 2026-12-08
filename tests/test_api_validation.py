@@ -1,7 +1,10 @@
+import json
+import logging
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -132,8 +135,8 @@ def test_500_keeps_diagnostics_in_log_without_secrets(api, caplog):
     assert set(error) == {"code", "message", "requestId", "timestamp"}
     assert error["message"] == "Internal server error"
     assert error["requestId"] in caplog.text
-    assert "Traceback" in caplog.text and "database offline" in caplog.text
-    assert "database offline" not in response.text
+    assert "Traceback" in caplog.text and "RuntimeError" in caplog.text
+    assert "database offline" not in response.text and "database offline" not in caplog.text
     assert secret not in caplog.text and secret not in response.text
 
 
@@ -141,7 +144,58 @@ def test_runtime_openapi_documents_validation_as_400(api):
     client, _, _ = api
     response = client.get("/openapi.json")
     assert response.headers["X-Request-ID"]
-    operations = response.json()["paths"]["/api/v1/orders"]
+    spec = response.json()
+    operations = spec["paths"]["/api/v1/orders"]
     for operation in operations.values():
         assert "400" in operation["responses"]
         assert "422" not in operation["responses"]
+
+    documented = {
+        (method.upper(), path): operation["operationId"]
+        for path, methods in spec["paths"].items()
+        for method, operation in methods.items() if method != "parameters"
+    }
+    implemented = {
+        (method, route.path): route.operation_id
+        for route in client.app.routes if isinstance(route, APIRoute) and route.include_in_schema
+        for method in route.methods
+    }
+    assert documented == implemented
+    for route in client.app.routes:
+        if not isinstance(route, APIRoute) or not route.include_in_schema:
+            continue
+        protected = any(dependency.call is get_current_actor for dependency in route.dependant.dependencies)
+        for method in route.methods:
+            operation = spec["paths"][route.path][method.lower()]
+            assert operation.get("security", spec["security"]) == (
+                [{"bearerAuth": []}] if protected else []
+            )
+            if protected:
+                assert {"401", "403"} <= operation["responses"].keys()
+
+
+def test_http_access_log_has_request_details_without_submitted_values(api, caplog):
+    client, catalog, _ = api
+    secret = "sentinel-sensitive-value"
+    catalog.list_public_restaurants.return_value = []
+    caplog.set_level(logging.INFO, logger=logger.name)
+    logger.addHandler(caplog.handler)
+    try:
+        public = client.get(f"/api/v1/restaurants?token={secret}")
+        missing = client.get(f"/{secret}", headers={"Authorization": f"Bearer {secret}"})
+    finally:
+        logger.removeHandler(caplog.handler)
+
+    events = {
+        event["requestId"]: event
+        for message in {record.getMessage() for record in caplog.records}
+        if message.startswith("{")
+        for event in [json.loads(message)]
+    }
+    for response, path, status in (
+        (public, "/api/v1/restaurants", 200), (missing, "<unmatched>", 404),
+    ):
+        event = events[response.headers["X-Request-ID"]]
+        assert event["method"] == "GET" and event["path"] == path and event["status"] == status
+        assert isinstance(event["durationMs"], (int, float)) and event["durationMs"] >= 0
+    assert secret not in caplog.text

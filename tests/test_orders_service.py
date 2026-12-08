@@ -1,4 +1,4 @@
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import Mock
@@ -119,3 +119,24 @@ def test_status_rejects_foreign_order_and_assignment_before_confirmation(scenari
 
     repos.orders.update_status.assert_not_called()
     repos.orders.assign_courier.assert_not_called()
+
+
+def test_status_is_not_published_if_commit_fails(scenario):
+    _, repos, actor, order = scenario
+    publish = Mock()
+    repos.users.get_by_id.return_value = Mock(role=actor.role)
+    repos.orders.get_by_id.side_effect = [
+        order, order.model_copy(update={"status": OrderStatus.CANCELLED}),
+    ]
+    repos.order_items.list_by_order.return_value = []
+
+    @contextmanager
+    def failing_transaction():
+        yield repos
+        raise ErrConflict("Commit failed")
+
+    service = OrderService(repos, failing_transaction, publish)
+    with pytest.raises(ErrConflict, match="Commit failed"):
+        service.change_status(actor, order.id, OrderStatus.CANCELLED)
+    repos.order_status_history.create.assert_called_once()
+    publish.assert_not_called()

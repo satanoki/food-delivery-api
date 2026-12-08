@@ -1,15 +1,16 @@
+import json
 import logging
-import re
 import traceback
 from datetime import datetime, timezone
 from http import HTTPStatus
+from time import perf_counter
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import SecretStr
 from starlette.exceptions import HTTPException
+from starlette.requests import HTTPConnection
 
 from app.domain.errors import (
     ErrAlreadyExists, ErrConflict, ErrForbidden, ErrInvalidInput, ErrNotFound, ErrUnauthorized,
@@ -30,17 +31,8 @@ ERROR_RESPONSES = {
     "4XX": {"model": ErrorResponse, "description": "Client error"},
     500: {"model": ErrorResponse, "description": "Internal server error"},
 }
-SENSITIVE_VALUES = re.compile(
-    r"(?i)(\b(?:password(?:_hash)?|token|secret|authorization)\b['\"]?\s*[:=]\s*)"
-    r"(\"[^\"\r\n]*\"|'[^'\r\n]*'|(?:Bearer\s+)?[^\s,;]+)"
-)
-BEARER = re.compile(r"(?i)\bBearer\s+\S+")
-JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
-URL_CREDENTIALS = re.compile(r"(://[^\s:/@]+:)[^\s@]+(@)")
-
-
 def error_response(
-    request: Request, status: int, code: str, message: str, headers: dict | None = None,
+    request: HTTPConnection, status: int, code: str, message: str, headers: dict | None = None,
     details: list[ErrorDetail] | None = None,
 ) -> JSONResponse:
     error = Error(
@@ -53,7 +45,7 @@ def error_response(
     )
 
 
-def domain_error(request: Request, exc: Exception) -> JSONResponse:
+def domain_error(request: HTTPConnection, exc: Exception) -> JSONResponse:
     status, code, message = ERRORS[type(exc)]
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
     return error_response(request, status, code, str(exc) or message, headers)
@@ -90,18 +82,16 @@ def http_error(request: Request, exc: HTTPException) -> JSONResponse:
     return error_response(request, status, code, status.phrase, exc.headers)
 
 
-def diagnostic_traceback(exc: Exception, secrets: tuple[SecretStr | None, ...]) -> str:
-    diagnostic = "".join(traceback.TracebackException.from_exception(exc).format())
-    for secret in secrets:
-        if secret is not None and secret.get_secret_value():
-            diagnostic = diagnostic.replace(secret.get_secret_value(), "[redacted]")
-    diagnostic = SENSITIVE_VALUES.sub(r"\1[redacted]", diagnostic)
-    diagnostic = BEARER.sub("Bearer [redacted]", diagnostic)
-    diagnostic = JWT.sub("[redacted]", diagnostic)
-    return URL_CREDENTIALS.sub(r"\1[redacted]\2", diagnostic).rstrip()
+def diagnostic_traceback(exc: Exception) -> str:
+    # Exception messages and locals can contain submitted values or connection credentials.
+    frames = [
+        f"  {frame.filename}:{frame.lineno} in {frame.name}"
+        for frame in traceback.extract_tb(exc.__traceback__)
+    ]
+    return "\n".join(["Traceback (most recent call last):", *frames, type(exc).__name__])
 
 
-def configure_errors(app: FastAPI, *, secrets: tuple[SecretStr | None, ...] = ()) -> None:
+def configure_errors(app: FastAPI) -> None:
     for error_type in ERRORS:
         app.add_exception_handler(error_type, domain_error)
     app.add_exception_handler(RequestValidationError, validation_error)
@@ -109,19 +99,27 @@ def configure_errors(app: FastAPI, *, secrets: tuple[SecretStr | None, ...] = ()
 
     @app.middleware("http")
     async def request_context(request: Request, call_next) -> Response:
+        started = perf_counter()
         request.state.request_id = str(uuid4())
         try:
             response = await call_next(request)
         except Exception as exc:
             logger.error(
                 "Request failed requestId=%s\n%s", request.state.request_id,
-                diagnostic_traceback(exc, secrets),
+                diagnostic_traceback(exc),
             )
             response = error_response(request, 500, "INTERNAL_ERROR", "Internal server error")
         response.headers["X-Request-ID"] = request.state.request_id
         route = request.scope.get("route")
-        logger.info(
-            "requestId=%s method=%s route=%s status=%s",
-            request.state.request_id, request.method, getattr(route, "path", "-"), response.status_code,
-        )
+        entry = {
+            "requestId": request.state.request_id,
+            "method": request.method,
+            "path": getattr(route, "path", "<unmatched>"),
+            "status": response.status_code,
+            "durationMs": round((perf_counter() - started) * 1000, 3),
+        }
+        actor = getattr(request.state, "actor", None)
+        if actor is not None:
+            entry["userId"] = str(actor.id)
+        logger.info("%s", json.dumps(entry, separators=(",", ":")))
         return response

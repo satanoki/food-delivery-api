@@ -3,22 +3,21 @@ info:
   title: Food Delivery API
   version: "1.0.0"
   description: |-
-    Контракт агрегатора доставки из ресторанов, вариант №2, ЛР №2. Списки возвращают массивы со стабильным порядком по created_at и id по возрастанию. Пустая страница представлена пустым массивом.
+    REST API агрегатора доставки из ресторанов, вариант №2. Списки возвращают массивы со стабильным порядком по created_at и id по возрастанию. Пустая страница представлена пустым массивом.
     Защищённые операции используют роль из JWT после сверки с текущей ролью аккаунта. Допустимые роли указаны в x-roles, правила принадлежности описаны в операциях. Сервер генерирует X-Request-ID и повторяет его в error.requestId.
-    До подключения JWT в ЛР №9 защищённые маршруты каталога и заказов в обычном запуске возвращают 401. Тесты ЛР №7 проверяют их с внедряемым контекстом аккаунта.
 servers:
-  - url: http://localhost:8080/api/v1
-    description: Локальный сервер разработки
+  - url: /
+    description: Текущий сервер
 security:
   - bearerAuth: []
 paths:
 
-  /health:
+  /api/v1/health:
     get:
       tags: [Health]
       operationId: getHealth
       summary: Проверить состояние сервиса
-      description: В ЛР №3 проверяется процесс приложения. С ЛР №5 проверяется подключение к PostgreSQL, а в ЛР №10 проверка входит в диагностику итоговой сборки. Значение database равно NOT_CONFIGURED до подключения БД, UP при успешной проверке и DOWN при недоступности БД.
+      description: Выполняет SELECT 1 в PostgreSQL. Значение database равно NOT_CONFIGURED в режиме без БД, UP при успешной проверке и DOWN при недоступности БД.
       security: []
       responses:
         "200":
@@ -35,7 +34,29 @@ paths:
         "503":
           $ref: "#/components/responses/HealthUnavailable"
 
-  /auth/register:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getInfrastructureHealth
+      summary: Проверить состояние приложения для Compose
+      description: Выполняет ту же проверку PostgreSQL, что и /api/v1/health.
+      security: []
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthUpResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/HealthUnavailable"
+
+  /api/v1/auth/register:
     post:
       tags: [Auth]
       operationId: registerUser
@@ -72,7 +93,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /auth/login:
+  /api/v1/auth/login:
     post:
       tags: [Auth]
       operationId: loginUser
@@ -102,7 +123,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /restaurants:
+  /api/v1/restaurants:
     get:
       tags: [Catalog]
       operationId: listCatalogRestaurants
@@ -127,7 +148,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /restaurants/{restaurantId}/menu-items:
+  /api/v1/restaurants/{restaurantId}/menu-items:
     parameters:
       - $ref: "#/components/parameters/RestaurantId"
     get:
@@ -156,7 +177,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /management/restaurants:
+  /api/v1/management/restaurants:
     get:
       tags: [Restaurants]
       operationId: listManagedRestaurants
@@ -224,7 +245,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /management/restaurants/{restaurantId}:
+  /api/v1/management/restaurants/{restaurantId}:
     parameters:
       - $ref: "#/components/parameters/RestaurantId"
     get:
@@ -286,7 +307,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /management/restaurants/{restaurantId}/menu-items:
+  /api/v1/management/restaurants/{restaurantId}/menu-items:
     parameters:
       - $ref: "#/components/parameters/RestaurantId"
     get:
@@ -360,7 +381,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /management/restaurants/{restaurantId}/menu-items/{menuItemId}:
+  /api/v1/management/restaurants/{restaurantId}/menu-items/{menuItemId}:
     parameters:
       - $ref: "#/components/parameters/RestaurantId"
       - $ref: "#/components/parameters/MenuItemId"
@@ -449,7 +470,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /orders:
+  /api/v1/orders:
     get:
       tags: [Orders]
       operationId: listOrders
@@ -523,7 +544,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /orders/{orderId}:
+  /api/v1/orders/{orderId}:
     parameters:
       - $ref: "#/components/parameters/OrderId"
     get:
@@ -593,7 +614,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /orders/{orderId}/courier:
+  /api/v1/orders/{orderId}/courier:
     parameters:
       - $ref: "#/components/parameters/OrderId"
     patch:
@@ -631,7 +652,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /users/{userId}:
+  /api/v1/users/{userId}:
     parameters:
       - $ref: "#/components/parameters/UserId"
     patch:

@@ -2,6 +2,7 @@
 **
 !Dockerfile
 !requirements.txt
+!openapi.yaml
 !app/
 !app/**/*.py
 

@@ -1,10 +1,11 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
 from app.domain.actor import Actor
 from app.domain.errors import ErrConflict, ErrForbidden, ErrInvalidInput
-from app.domain.models import Order, OrderItem, OrderStatus, UserRole
+from app.domain.models import Order, OrderItem, OrderStatus, OrderStatusChange, UserRole
 from app.repository.interfaces import Repositories, RepositoryTransaction
 from app.service.auth import lock_actor
 
@@ -65,9 +66,13 @@ class DeliveryDetails:
 
 
 class OrderService:
-    def __init__(self, repos: Repositories, transaction: RepositoryTransaction) -> None:
+    def __init__(
+        self, repos: Repositories, transaction: RepositoryTransaction,
+        publish_status: Callable[[OrderStatusChange], None] | None = None,
+    ) -> None:
         self.repos = repos
         self.transaction = transaction
+        self.publish_status = publish_status
 
     def create(
         self, actor: Actor, restaurant_id: UUID, delivery_address: str, items: list[RequestedItem],
@@ -134,6 +139,11 @@ class OrderService:
         self._check_access(self.repos, actor, order)
         return self._view(self.repos, actor, order)
 
+    def authorize_subscription(self, actor: Actor, order_id: UUID) -> None:
+        actor.require_role(UserRole.USER)
+        order = self.repos.orders.get_by_id(order_id)
+        self._check_access(self.repos, actor, order)
+
     def change_status(
         self, actor: Actor, order_id: UUID, status: OrderStatus,
     ) -> OrderDetails | DeliveryDetails:
@@ -147,10 +157,13 @@ class OrderService:
                 raise ErrConflict("Order status transition is not allowed")
 
             repos.orders.update_status(order.id, status)
-            repos.order_status_history.create(
+            event = repos.order_status_history.create(
                 order_id=order.id, changed_by=actor.id, old_status=order.status, new_status=status,
             )
-            return self._view(repos, actor, repos.orders.get_by_id(order.id))
+            details = self._view(repos, actor, repos.orders.get_by_id(order.id))
+        if self.publish_status is not None:
+            self.publish_status(event)
+        return details
 
     def assign_courier(self, actor: Actor, order_id: UUID, courier_id: UUID) -> OrderDetails:
         actor.require_role(UserRole.ADMIN)
