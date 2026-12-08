@@ -1,0 +1,12 @@
+# Include only the files needed to build and run the application.
+**
+!Dockerfile
+!requirements.txt
+!app/
+!app/**/*.py
+
+**/__pycache__/
+**/.env*
+**/secrets/
+**/*.key
+**/*.pem
