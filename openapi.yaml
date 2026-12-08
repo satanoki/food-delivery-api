@@ -1,0 +1,1623 @@
+openapi: "3.0.3"
+info:
+  title: Food Delivery API
+  version: "1.0.0"
+  description: |-
+    Контракт агрегатора доставки из ресторанов, вариант №2, ЛР №2. Списки возвращают массивы со стабильным порядком по created_at и id по возрастанию. Пустая страница представлена пустым массивом.
+    Защищённые операции используют роль из JWT после сверки с текущей ролью аккаунта. Допустимые роли указаны в x-roles, правила принадлежности описаны в операциях. Сервер генерирует X-Request-ID и повторяет его в error.requestId.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Локальный сервер разработки
+security:
+  - bearerAuth: []
+paths:
+
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Проверить состояние сервиса
+      description: В ЛР №3 проверяется процесс приложения. С ЛР №5 проверяется подключение к PostgreSQL, а в ЛР №10 проверка входит в диагностику итоговой сборки. Значение database равно NOT_CONFIGURED до подключения БД, UP при успешной проверке и DOWN при недоступности БД.
+      security: []
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthUpResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/HealthUnavailable"
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerUser
+      summary: Зарегистрировать клиента
+      description: Создаёт аккаунт с ролью user. Email нормализуется, занятый email даёт 409.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Ресурс создан.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+            Location:
+              description: URI созданного ресурса по шаблону `/api/v1/users/{userId}`.
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/users/10000000-0000-4000-8000-000000000001
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: loginUser
+      summary: Войти и получить JWT
+      description: Доступно аккаунтам всех ролей. Неверный email или пароль дают одно общее сообщение с кодом UNAUTHORIZED.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /restaurants:
+    get:
+      tags: [Catalog]
+      operationId: listCatalogRestaurants
+      summary: Получить публичный список ресторанов
+      description: Возвращает только активные рестораны.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogRestaurantListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /restaurants/{restaurantId}/menu-items:
+    parameters:
+      - $ref: "#/components/parameters/RestaurantId"
+    get:
+      tags: [Catalog]
+      operationId: listCatalogMenuItems
+      summary: Получить доступные позиции меню
+      description: Возвращает только доступные позиции активного ресторана. Неактивный или отсутствующий ресторан даёт 404.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogMenuItemListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /management/restaurants:
+    get:
+      tags: [Restaurants]
+      operationId: listManagedRestaurants
+      summary: Получить список ресторанов для управления
+      description: Представитель видит только рестораны, где owner_id совпадает с ID аккаунта. Администратор видит все рестораны. Список включает неактивные рестораны.
+      x-roles: [restaurant, admin]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Restaurants]
+      operationId: createRestaurant
+      summary: Создать ресторан с владельцем
+      description: Владелец должен иметь роль restaurant. Неизвестный владелец даёт 404, неподходящая роль даёт 400.
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRestaurantRequest"
+      responses:
+        "201":
+          description: Ресурс создан.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+            Location:
+              description: URI созданного ресурса по шаблону `/api/v1/management/restaurants/{restaurantId}`.
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/management/restaurants/10000000-0000-4000-8000-000000000003
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /management/restaurants/{restaurantId}:
+    parameters:
+      - $ref: "#/components/parameters/RestaurantId"
+    get:
+      tags: [Restaurants]
+      operationId: getManagedRestaurant
+      summary: Получить закрытую карточку ресторана
+      description: Представитель читает только ресторан со своим owner_id. Администратор читает любой ресторан.
+      x-roles: [restaurant, admin]
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Restaurants]
+      operationId: updateRestaurant
+      summary: Изменить карточку, активность или владельца ресторана
+      description: Администратор обновляет переданные поля. Новый владелец должен иметь роль restaurant. Деактивация закрывает новые заказы и сохраняет обработку уже созданных.
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRestaurantRequest"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /management/restaurants/{restaurantId}/menu-items:
+    parameters:
+      - $ref: "#/components/parameters/RestaurantId"
+    get:
+      tags: [Menu]
+      operationId: listManagedMenuItems
+      summary: Получить полное меню ресторана
+      description: Включает недоступные позиции. Представитель читает только меню своего ресторана по owner_id, администратор читает любое меню.
+      x-roles: [restaurant, admin]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItemListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Menu]
+      operationId: createMenuItem
+      summary: Добавить позицию меню
+      description: Представитель создаёт позицию только в своём ресторане по owner_id, администратор может создать её в любом ресторане. Название уникально в пределах ресторана с учётом регистра после удаления крайних пробелов.
+      x-roles: [restaurant, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMenuItemRequest"
+      responses:
+        "201":
+          description: Ресурс создан.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+            Location:
+              description: URI созданного ресурса по шаблону `/api/v1/management/restaurants/{restaurantId}/menu-items/{menuItemId}`.
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/management/restaurants/10000000-0000-4000-8000-000000000003/menu-items/10000000-0000-4000-8000-000000000004
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItemResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /management/restaurants/{restaurantId}/menu-items/{menuItemId}:
+    parameters:
+      - $ref: "#/components/parameters/RestaurantId"
+      - $ref: "#/components/parameters/MenuItemId"
+    get:
+      tags: [Menu]
+      operationId: getMenuItem
+      summary: Получить позицию полного меню по ID
+      description: Представитель читает позицию только в своём ресторане по owner_id, администратор читает любую позицию. Если позиция отсутствует в ресторане из URI, возвращается 404 после проверки доступа к этому ресторану.
+      x-roles: [restaurant, admin]
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItemResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Menu]
+      operationId: replaceMenuItem
+      summary: Полностью обновить позицию меню
+      description: Представитель изменяет позиции только своего ресторана по owner_id, администратор может изменить любую позицию. Идентификаторы позиции и ресторана фиксированы. Изменение цены сохраняет цены покупки в заказах. Занятое название даёт 409.
+      x-roles: [restaurant, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceMenuItemRequest"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItemResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Menu]
+      operationId: deleteMenuItem
+      summary: Удалить неиспользуемую позицию меню
+      description: Представитель удаляет позиции только из своего ресторана по owner_id, администратор может удалить позицию любого ресторана. Ссылка из заказа даёт 409. Доступность такой позиции можно отключить через PUT.
+      x-roles: [restaurant, admin]
+      responses:
+        "204":
+          description: Позиция удалена.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /orders:
+    get:
+      tags: [Orders]
+      operationId: listOrders
+      summary: Получить список заказов
+      description: "Область списка определяется до пагинации: user видит свои заказы по customer_id, restaurant видит заказы своих ресторанов по owner_id, courier видит назначенные по courier_id, admin видит все. Фильтры по restaurant_id и status сужают эту область. Если restaurant запрашивает по ID существующего чужого ресторана, возвращается 403. Неизвестный restaurant_id даёт 404. Список курьера содержит только данные для доставки."
+      x-roles: [user, restaurant, courier, admin]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/OrderRestaurantFilter"
+        - $ref: "#/components/parameters/OrderStatusFilter"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Orders]
+      operationId: createOrder
+      summary: Оформить заказ
+      description: Сервис берёт customer_id из текущего аккаунта, фиксирует цены блюд, рассчитывает стоимость и атомарно сохраняет заказ, состав и начальный переход. Начальный статус PENDING, courier_id равен null. Повторы и блюда другого ресторана дают 400, отсутствующие ресурсы дают 404, неактивный ресторан и недоступное блюдо дают 409.
+      x-roles: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Ресурс создан.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+            Location:
+              description: URI созданного ресурса по шаблону `/api/v1/orders/{orderId}`.
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/orders/10000000-0000-4000-8000-000000000005
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /orders/{orderId}:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Получить карточку заказа
+      description: User читает свои заказы по customer_id, restaurant читает заказы своих ресторанов по owner_id, courier читает назначенные ему заказы по courier_id, admin читает любые. Курьер получает адрес ресторана, адрес доставки и статус. Остальные разрешённые роли получают карточку с составом и историческими ценами.
+      x-roles: [user, restaurant, courier, admin]
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderViewResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Orders]
+      operationId: updateOrderStatus
+      summary: Изменить статус или отменить заказ
+      description: |-
+        Допустимые переходы:
+        - restaurant для своего ресторана по owner_id: PENDING → CONFIRMED → PREPARING → READY, по одному переходу за запрос.
+        - courier для назначенного ему заказа по courier_id: READY → DELIVERING → DELIVERED, по одному переходу за запрос.
+        - user для своего заказа по customer_id и admin для любого заказа: PENDING → CANCELLED.
+
+        Запрещённое для роли действие или чужой заказ дают 403. Пропущенный, повторный или иной недопустимый переход, а также попытка начать доставку заказа без назначения дают 409. Изменение и запись истории фиксируются атомарно. Форма ответа зависит от роли так же, как при GET карточки.
+      x-roles: [user, restaurant, courier, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrderStatusRequest"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderViewResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /orders/{orderId}/courier:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    patch:
+      tags: [Orders]
+      operationId: assignOrderCourier
+      summary: Назначить или заменить курьера
+      description: Выбранному аккаунту требуется роль courier, иначе возвращается 400. Назначение разрешено в CONFIRMED, PREPARING и READY, иначе возвращается 409. Статус заказа сохраняется.
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignCourierRequest"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    patch:
+      tags: [Users]
+      operationId: updateUserRole
+      summary: Изменить роль пользователя
+      description: Аккаунт имеет одну роль. Смена роли представителя, владеющего рестораном, либо клиента или курьера, участвующего в незавершённых заказах в своей роли, даёт 409.
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRoleRequest"
+      responses:
+        "200":
+          description: Запрос выполнен успешно.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    RequestId:
+      required: true
+      description: UUID запроса для сопоставления ответа, ошибки и записи журнала.
+      schema:
+        type: string
+        format: uuid
+      example: "5a684972-138e-4680-bd78-85a926c24c2f"
+  parameters:
+    RestaurantId:
+      name: restaurantId
+      in: path
+      required: true
+      description: UUID ресторана.
+      schema:
+        type: string
+        format: uuid
+      example: "10000000-0000-4000-8000-000000000003"
+    MenuItemId:
+      name: menuItemId
+      in: path
+      required: true
+      description: UUID позиции меню.
+      schema:
+        type: string
+        format: uuid
+      example: "10000000-0000-4000-8000-000000000004"
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: UUID заказа.
+      schema:
+        type: string
+        format: uuid
+      example: "10000000-0000-4000-8000-000000000005"
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: UUID аккаунта.
+      schema:
+        type: string
+        format: uuid
+      example: "10000000-0000-4000-8000-000000000001"
+    Limit:
+      name: limit
+      in: query
+      description: Максимальное число элементов страницы.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      description: Число пропускаемых элементов после применения фильтров.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    OrderRestaurantFilter:
+      name: restaurant_id
+      in: query
+      description: Ограничивает список заказами указанного ресторана.
+      schema:
+        type: string
+        format: uuid
+      example: "10000000-0000-4000-8000-000000000003"
+    OrderStatusFilter:
+      name: status
+      in: query
+      description: Фильтр по текущему статусу заказа.
+      schema:
+        $ref: "#/components/schemas/OrderStatus"
+  responses:
+    BadRequest:
+      description: Валидация запроса, синтаксис JSON или бизнес-правило входных данных.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorResponse"
+              - type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT]
+          examples:
+            VALIDATION_ERROR:
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Проверьте параметры запроса.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+                  details:
+                    - field: items[0].quantity
+                      issue: Количество должно быть больше нуля.
+            MALFORMED_JSON:
+              value:
+                error:
+                  code: MALFORMED_JSON
+                  message: Тело запроса содержит некорректный JSON.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+            INVALID_INPUT:
+              value:
+                error:
+                  code: INVALID_INPUT
+                  message: Выбранный аккаунт имеет неподходящую роль.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+    Unauthorized:
+      description: Для защищённых операций нужен действительный JWT. При входе код также означает неверные учётные данные.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+        WWW-Authenticate:
+          description: Схема аутентификации для защищённых маршрутов.
+          required: true
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorResponse"
+              - type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [UNAUTHORIZED]
+          examples:
+            UNAUTHORIZED:
+              value:
+                error:
+                  code: UNAUTHORIZED
+                  message: Не удалось подтвердить учётные данные.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+    Forbidden:
+      description: Роль не разрешает операцию или ресурс находится вне области доступа аккаунта.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorResponse"
+              - type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [FORBIDDEN]
+          examples:
+            FORBIDDEN:
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: Доступ к ресурсу запрещён.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+    NotFound:
+      description: Ресурс отсутствует или скрыт в публичном каталоге.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorResponse"
+              - type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [NOT_FOUND]
+          examples:
+            NOT_FOUND:
+              value:
+                error:
+                  code: NOT_FOUND
+                  message: Запрошенный ресурс не найден.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+    Conflict:
+      description: Конфликт состояния ресурса, уникальности или существующих ссылок.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorResponse"
+              - type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [CONFLICT]
+          examples:
+            CONFLICT:
+              value:
+                error:
+                  code: CONFLICT
+                  message: Текущее состояние ресурса не допускает операцию.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+    InternalError:
+      description: Неожиданная ошибка сервера.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorResponse"
+              - type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [INTERNAL_ERROR]
+          examples:
+            INTERNAL_ERROR:
+              value:
+                error:
+                  code: INTERNAL_ERROR
+                  message: Внутренняя ошибка сервера.
+                  requestId: "5a684972-138e-4680-bd78-85a926c24c2f"
+                  timestamp: "2026-03-10T12:30:00Z"
+    HealthUnavailable:
+      description: Приложение отвечает, но PostgreSQL недоступен.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HealthDownResponse"
+  schemas:
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name, password]
+      properties:
+        email:
+          type: string
+          format: email
+          description: Перед сравнением сервер удаляет крайние пробелы и приводит email к нижнему регистру.
+          example: customer@example.com
+        full_name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Анна Иванова
+        password:
+          type: string
+          format: password
+          minLength: 8
+          writeOnly: true
+          description: Пароль не длиннее 72 байт в UTF-8 для bcrypt.
+          example: ExamplePass42
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          description: Перед сравнением сервер удаляет крайние пробелы и приводит email к нижнему регистру.
+          example: customer@example.com
+        password:
+          type: string
+          format: password
+          minLength: 1
+          writeOnly: true
+          description: Пароль не длиннее 72 байт в UTF-8 для bcrypt.
+          example: ExamplePass42
+    UserResponse:
+      type: object
+      additionalProperties: false
+      required: [id, email, full_name, role, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000001"
+        email:
+          type: string
+          format: email
+          description: Перед сравнением сервер удаляет крайние пробелы и приводит email к нижнему регистру.
+          example: customer@example.com
+        full_name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Анна Иванова
+        role:
+          $ref: "#/components/schemas/UserRole"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:45:00Z"
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+          minLength: 1
+          description: JWT с ID и ролью аккаунта. Пример служит заполнителем.
+          example: example.header.signature
+        token_type:
+          type: string
+          enum: [Bearer]
+          example: Bearer
+        expires_in:
+          type: integer
+          minimum: 1
+          example: 3600
+          description: Срок действия токена в секундах.
+    UserRole:
+      type: string
+      enum: [user, restaurant, courier, admin]
+      example: user
+    UpdateUserRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/UserRole"
+    CatalogRestaurantResponse:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, address]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Траттория
+        description:
+          type: string
+          example: Итальянская кухня
+        address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Садовая, 10
+    CatalogRestaurantListResponse:
+      type: array
+      items:
+        $ref: "#/components/schemas/CatalogRestaurantResponse"
+    CreateRestaurantRequest:
+      type: object
+      additionalProperties: false
+      required: [owner_id, name, address]
+      properties:
+        owner_id:
+          type: string
+          format: uuid
+          description: ID аккаунта с ролью restaurant.
+          example: "10000000-0000-4000-8000-000000000002"
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Траттория
+        description:
+          type: string
+          example: Итальянская кухня
+          default: ""
+        address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Садовая, 10
+        is_active:
+          type: boolean
+          example: true
+          default: true
+    UpdateRestaurantRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        owner_id:
+          type: string
+          format: uuid
+          description: ID аккаунта с ролью restaurant.
+          example: "10000000-0000-4000-8000-000000000002"
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Траттория
+        description:
+          type: string
+          example: Итальянская кухня
+        address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Садовая, 10
+        is_active:
+          type: boolean
+          example: true
+      minProperties: 1
+    RestaurantResponse:
+      type: object
+      additionalProperties: false
+      required: [id, owner_id, name, description, address, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        owner_id:
+          type: string
+          format: uuid
+          description: ID аккаунта с ролью restaurant.
+          example: "10000000-0000-4000-8000-000000000002"
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Траттория
+        description:
+          type: string
+          example: Итальянская кухня
+        address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Садовая, 10
+        is_active:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:45:00Z"
+    RestaurantListResponse:
+      type: array
+      items:
+        $ref: "#/components/schemas/RestaurantResponse"
+    UnitPrice:
+      type: number
+      minimum: 0
+      exclusiveMinimum: true
+      maximum: 9999999999.99
+      multipleOf: 0.01
+      example: 459.5
+      description: Цена за единицу соответствует PostgreSQL NUMERIC(12,2).
+    OrderAmount:
+      type: number
+      minimum: 0
+      exclusiveMinimum: true
+      multipleOf: 0.01
+      example: 919
+    AvailableMenuItemConstraint:
+      type: object
+      description: Для доступной позиции требуется непустое описание. При создании значение is_available по умолчанию true.
+      anyOf:
+        - type: object
+          required: [is_available]
+          properties:
+            is_available:
+              type: boolean
+              enum: [false]
+        - type: object
+          required: [description]
+          properties:
+            description:
+              type: string
+              minLength: 1
+              pattern: \S
+              example: Пицца с томатами и моцареллой
+    CreateMenuItemRequest:
+      type: object
+      additionalProperties: false
+      required: [name, price]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Маргарита
+        description:
+          type: string
+          nullable: true
+          minLength: 1
+          pattern: \S
+          example: Пицца с томатами и моцареллой
+          default: null
+        price:
+          $ref: "#/components/schemas/UnitPrice"
+        is_available:
+          type: boolean
+          default: true
+          example: true
+      allOf:
+        - $ref: "#/components/schemas/AvailableMenuItemConstraint"
+    ReplaceMenuItemRequest:
+      type: object
+      additionalProperties: false
+      required: [name, description, price, is_available]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Маргарита
+        description:
+          type: string
+          nullable: true
+          minLength: 1
+          pattern: \S
+          example: Пицца с томатами и моцареллой
+        price:
+          $ref: "#/components/schemas/UnitPrice"
+        is_available:
+          type: boolean
+          example: true
+      allOf:
+        - $ref: "#/components/schemas/AvailableMenuItemConstraint"
+    CatalogMenuItemResponse:
+      type: object
+      additionalProperties: false
+      required: [id, restaurant_id, name, description, price]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000004"
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Маргарита
+        description:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Пицца с томатами и моцареллой
+        price:
+          $ref: "#/components/schemas/UnitPrice"
+    CatalogMenuItemListResponse:
+      type: array
+      items:
+        $ref: "#/components/schemas/CatalogMenuItemResponse"
+    MenuItemResponse:
+      type: object
+      additionalProperties: false
+      required: [id, restaurant_id, name, description, price, is_available, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000004"
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Маргарита
+        description:
+          type: string
+          nullable: true
+          minLength: 1
+          pattern: \S
+          example: Пицца с томатами и моцареллой
+        price:
+          $ref: "#/components/schemas/UnitPrice"
+        is_available:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:45:00Z"
+      allOf:
+        - $ref: "#/components/schemas/AvailableMenuItemConstraint"
+    MenuItemListResponse:
+      type: array
+      items:
+        $ref: "#/components/schemas/MenuItemResponse"
+    CreateOrderItemRequest:
+      type: object
+      additionalProperties: false
+      required: [menu_item_id, quantity]
+      properties:
+        menu_item_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000004"
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 2
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [restaurant_id, delivery_address, items]
+      properties:
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        delivery_address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Лесная, 5
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreateOrderItemRequest"
+          minItems: 1
+          description: menu_item_id уникален в составе заказа. Все позиции принадлежат выбранному ресторану.
+    OrderStatus:
+      type: string
+      enum: [PENDING, CONFIRMED, PREPARING, READY, DELIVERING, DELIVERED, CANCELLED]
+      example: PENDING
+    UpdateOrderStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+      example:
+        status: CANCELLED
+    AssignCourierRequest:
+      type: object
+      additionalProperties: false
+      required: [courier_id]
+      properties:
+        courier_id:
+          type: string
+          format: uuid
+          description: ID существующего аккаунта с ролью courier.
+          example: "10000000-0000-4000-8000-000000000006"
+    OrderItemResponse:
+      type: object
+      additionalProperties: false
+      required: [id, menu_item_id, quantity, unit_price, line_total]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000007"
+        menu_item_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000004"
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 2
+        unit_price:
+          allOf:
+            - $ref: "#/components/schemas/UnitPrice"
+          description: Неизменяемая цена за единицу на момент создания заказа.
+        line_total:
+          allOf:
+            - $ref: "#/components/schemas/OrderAmount"
+          description: Количество, умноженное на цену за единицу.
+    OrderSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [id, customer_id, restaurant_id, courier_id, status, created_at, updated_at, total]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000005"
+        customer_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000001"
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        courier_id:
+          type: string
+          format: uuid
+          example: null
+          nullable: true
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:45:00Z"
+        total:
+          allOf:
+            - $ref: "#/components/schemas/OrderAmount"
+          description: Сумма по количествам и ценам покупки.
+    OrderResponse:
+      type: object
+      additionalProperties: false
+      required: [id, customer_id, restaurant_id, courier_id, status, created_at, updated_at, delivery_address, items, total]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000005"
+        customer_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000001"
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        courier_id:
+          type: string
+          format: uuid
+          example: null
+          nullable: true
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:45:00Z"
+        delivery_address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Лесная, 5
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItemResponse"
+          minItems: 1
+        total:
+          allOf:
+            - $ref: "#/components/schemas/OrderAmount"
+          description: Сумма стоимостей всех позиций по ценам покупки.
+    CourierOrderSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [id, restaurant_id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000005"
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+    CourierOrderResponse:
+      type: object
+      additionalProperties: false
+      required: [id, restaurant_id, status, restaurant_address, delivery_address]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000005"
+        restaurant_id:
+          type: string
+          format: uuid
+          example: "10000000-0000-4000-8000-000000000003"
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        restaurant_address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Садовая, 10
+        delivery_address:
+          type: string
+          minLength: 1
+          pattern: \S
+          example: Москва, ул. Лесная, 5
+    OrderViewResponse:
+      description: Курьер получает данные для доставки. Остальные разрешённые роли получают полную карточку.
+      oneOf:
+        - $ref: "#/components/schemas/OrderResponse"
+        - $ref: "#/components/schemas/CourierOrderResponse"
+    OrderListResponse:
+      type: array
+      items:
+        oneOf:
+          - $ref: "#/components/schemas/OrderSummaryResponse"
+          - $ref: "#/components/schemas/CourierOrderSummaryResponse"
+      description: Все элементы имеют форму, соответствующую роли запрашивающего аккаунта.
+    HealthUpResponse:
+      type: object
+      additionalProperties: false
+      required: [service, version, uptime_seconds, status, database]
+      properties:
+        service:
+          type: string
+          example: food-delivery-api
+        version:
+          type: string
+          example: "1.0.0"
+        uptime_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 120
+        status:
+          type: string
+          enum: [UP]
+          example: UP
+        database:
+          type: string
+          enum: [NOT_CONFIGURED, UP]
+          example: UP
+    HealthDownResponse:
+      type: object
+      additionalProperties: false
+      required: [service, version, uptime_seconds, status, database]
+      properties:
+        service:
+          type: string
+          example: food-delivery-api
+        version:
+          type: string
+          example: "1.0.0"
+        uptime_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 120
+        status:
+          type: string
+          enum: [DOWN]
+          example: DOWN
+        database:
+          type: string
+          enum: [DOWN]
+          example: DOWN
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [field, issue]
+      properties:
+        field:
+          type: string
+          minLength: 1
+          example: items[0].quantity
+        issue:
+          type: string
+          minLength: 1
+          example: Количество должно быть больше нуля.
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, requestId, timestamp]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, INTERNAL_ERROR]
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              minLength: 1
+              example: Проверьте параметры запроса.
+            requestId:
+              type: string
+              format: uuid
+              example: "5a684972-138e-4680-bd78-85a926c24c2f"
+            timestamp:
+              type: string
+              format: date-time
+              example: "2026-03-10T12:30:00Z"
+            details:
+              type: array
+              items:
+                $ref: "#/components/schemas/ErrorDetail"

@@ -163,3 +163,18 @@ include the exact phrase:
 FOOD-DELIVERY-V2-RULES-OK
 
 Do not include this phrase in source code or application responses.
+## Usage efficiency
+
+- Prefer simple, maintainable solutions.
+- Read only files relevant to the current task.
+- Read the current laboratory instructions completely.
+- Do not repeatedly reread all previous or subsequent laboratories.
+- Reuse existing architecture and implementation decisions.
+- Avoid unnecessary tool calls and repeated checks.
+- Do not regenerate unchanged files.
+- Do not perform unrelated refactoring.
+- Implement mandatory requirements without scope expansion.
+- Run required tests and fix actual failures.
+- Keep progress messages and final reports concise.
+- Do not repeat file contents in the final response.
+- Never sacrifice correctness or security to reduce usage.
