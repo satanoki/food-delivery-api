@@ -1,0 +1,76 @@
+---
+config:
+  htmlLabels: false
+---
+erDiagram
+    direction TB
+
+    users ||..o{ restaurants : "владеет"
+    users ||..o{ orders : "клиент"
+    users |o..o{ orders : "курьер"
+    restaurants ||..o{ menu_items : "предлагает"
+    restaurants ||..o{ orders : "принимает"
+    orders ||..|{ order_items : "содержит"
+    menu_items ||..o{ order_items : "входит в состав"
+    orders ||..|{ order_status_history : "имеет историю"
+    users ||..o{ order_status_history : "меняет статус"
+
+    users {
+        uuid id PK
+        text email UK
+        text password_hash
+        text full_name
+        text role
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    restaurants {
+        uuid id PK
+        uuid owner_id FK
+        text name
+        text description
+        text address
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    menu_items {
+        uuid id PK
+        uuid restaurant_id FK, UK "пара с name"
+        text name UK "пара с restaurant_id"
+        text description "NULL допустим"
+        numeric price "12,2"
+        boolean is_available
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    orders {
+        uuid id PK
+        uuid customer_id FK
+        uuid restaurant_id FK
+        uuid courier_id FK "NULL допустим"
+        text status
+        text delivery_address
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    order_items {
+        uuid id PK
+        uuid order_id FK, UK "пара с menu_item_id"
+        uuid menu_item_id FK, UK "пара с order_id"
+        integer quantity
+        numeric unit_price "12,2"
+    }
+
+    order_status_history {
+        uuid id PK
+        uuid order_id FK
+        uuid changed_by FK
+        text old_status "NULL при создании"
+        text new_status
+        timestamptz created_at
+    }

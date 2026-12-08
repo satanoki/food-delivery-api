@@ -1,0 +1,27 @@
+C4Container
+    title C4 Container — Food Delivery API
+
+    Person(customer, "Клиент", "user: заказывает блюда")
+    Person(restaurant, "Представитель ресторана", "restaurant: ведёт меню и заказы")
+    Person(courier, "Курьер", "courier: доставляет заказы")
+    Person(admin, "Администратор", "admin: назначает курьеров")
+
+    Container_Ext(client, "Клиентские средства", "Браузер / HTTP- и WebSocket-клиенты", "Swagger UI для REST и просмотр статусов по WebSocket")
+
+    System_Boundary(system, "Food Delivery API") {
+        Container(app, "Backend API (app)", "Python / FastAPI", "Проверяет права и выполняет операции")
+        ContainerDb(db, "База данных (db)", "PostgreSQL", "Хранит каталог, заказы и историю")
+        Container(migrate, "Миграции (migrate)", "golang-migrate", "Обновляет схему БД")
+    }
+
+    Rel(customer, client, "Заказывает")
+    Rel(restaurant, client, "Ведёт меню")
+    Rel(courier, client, "Отмечает доставку")
+    Rel(admin, client, "Управляет")
+    Rel(client, app, "Операции и статусы", "REST / HTTP(S), WebSocket / WSS")
+    Rel(app, db, "Чтение и запись", "SQL / Psycopg 3")
+    Rel(migrate, db, "UP/DOWN", "SQL")
+
+    UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")
+    UpdateRelStyle(client, app, $offsetY="-55")
+    UpdateRelStyle(app, db, $offsetX="-42", $offsetY="-30")
