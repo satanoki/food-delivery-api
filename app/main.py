@@ -43,7 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await run_in_threadpool(pool.close)
 
     app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
-    configure_errors(app)
+    configure_errors(app, database_password=settings.db_password)
     app.include_router(health_router)
     app.include_router(catalog_router)
     app.include_router(order_router)
@@ -52,4 +52,4 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 if __name__ == "__main__":
     settings = Settings()
-    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.http_port)
+    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.http_port, access_log=False)

@@ -3,6 +3,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 
 from app.controller.dependencies import Catalog, CurrentActor, Limit, Offset
+from app.controller.errors import ERROR_RESPONSES
+from app.controller.json_route import JsonRoute
 from app.controller.money import MoneyResponse
 from app.dto.catalog import (
     CatalogMenuItemResponse, CatalogRestaurantResponse, CreateMenuItemRequest,
@@ -10,7 +12,9 @@ from app.dto.catalog import (
     UpdateRestaurantRequest,
 )
 
-router = APIRouter(prefix="/api/v1", tags=["Restaurants"])
+router = APIRouter(
+    prefix="/api/v1", tags=["Restaurants"], route_class=JsonRoute, responses=ERROR_RESPONSES,
+)
 MANAGEMENT = "/management/restaurants"
 RESTAURANT = MANAGEMENT + "/{restaurantId}"
 MENU = RESTAURANT + "/menu-items"

@@ -3,6 +3,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 
 from app.controller.dependencies import CurrentActor, Limit, Offset, Orders
+from app.controller.errors import ERROR_RESPONSES
+from app.controller.json_route import JsonRoute
 from app.controller.money import MoneyResponse
 from app.domain.models import OrderStatus
 from app.dto.orders import (
@@ -11,7 +13,9 @@ from app.dto.orders import (
 )
 from app.service.orders import OrderSummary, RequestedItem
 
-router = APIRouter(prefix="/api/v1/orders", tags=["Orders"])
+router = APIRouter(
+    prefix="/api/v1/orders", tags=["Orders"], route_class=JsonRoute, responses=ERROR_RESPONSES,
+)
 
 
 @router.get(

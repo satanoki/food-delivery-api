@@ -1,6 +1,8 @@
+import re
 from typing import Annotated
 
 from fastapi import Depends, Query, Request
+from pydantic import BeforeValidator
 
 from app.domain.actor import Actor
 from app.domain.errors import ErrUnauthorized
@@ -26,8 +28,14 @@ def get_order_service(request: Request) -> OrderService:
     return service
 
 
+def query_integer(value: object) -> object:
+    if isinstance(value, str) and not re.fullmatch(r"[+-]?[0-9]+", value):
+        raise ValueError("Expected an integer")
+    return value
+
+
 CurrentActor = Annotated[Actor, Depends(get_current_actor)]
 Catalog = Annotated[CatalogService, Depends(get_catalog_service)]
 Orders = Annotated[OrderService, Depends(get_order_service)]
-Limit = Annotated[int, Query(ge=1, le=100)]
-Offset = Annotated[int, Query(ge=0)]
+Limit = Annotated[int, Query(ge=1, le=100), BeforeValidator(query_integer)]
+Offset = Annotated[int, Query(ge=0), BeforeValidator(query_integer)]

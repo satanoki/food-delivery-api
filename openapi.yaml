@@ -752,7 +752,7 @@ components:
         $ref: "#/components/schemas/OrderStatus"
   responses:
     BadRequest:
-      description: Валидация запроса, синтаксис JSON или бизнес-правило входных данных.
+      description: Нарушение ограничений DTO или параметров, некорректный JSON или неизвестные поля, либо нарушение бизнес-правила входных данных.
       headers:
         X-Request-ID:
           $ref: "#/components/headers/RequestId"
@@ -1598,27 +1598,29 @@ components:
       required: [error]
       properties:
         error:
-          type: object
-          additionalProperties: false
-          required: [code, message, requestId, timestamp]
-          properties:
-            code:
-              type: string
-              enum: [VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, INTERNAL_ERROR]
-              example: VALIDATION_ERROR
-            message:
-              type: string
-              minLength: 1
-              example: Проверьте параметры запроса.
-            requestId:
-              type: string
-              format: uuid
-              example: "5a684972-138e-4680-bd78-85a926c24c2f"
-            timestamp:
-              type: string
-              format: date-time
-              example: "2026-03-10T12:30:00Z"
-            details:
-              type: array
-              items:
-                $ref: "#/components/schemas/ErrorDetail"
+          $ref: "#/components/schemas/Error"
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId, timestamp]
+      properties:
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, INTERNAL_ERROR, METHOD_NOT_ALLOWED, UNSUPPORTED_MEDIA_TYPE]
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          minLength: 1
+          example: Проверьте параметры запроса.
+        requestId:
+          type: string
+          format: uuid
+          example: "5a684972-138e-4680-bd78-85a926c24c2f"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-03-10T12:30:00Z"
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"

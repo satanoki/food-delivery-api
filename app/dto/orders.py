@@ -1,30 +1,32 @@
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.domain.models import OrderStatus
 from app.dto.catalog import JsonMoney
+from app.dto.validation import NonBlankText, RequestDTO, UuidString
 from app.service.orders import DeliveryDetails, OrderDetails, OrderSummary
 
 
-class CreateOrderItemRequest(BaseModel):
-    menu_item_id: UUID
-    quantity: int
+class CreateOrderItemRequest(RequestDTO):
+    menu_item_id: UuidString
+    quantity: Annotated[StrictInt, Field(ge=1, le=2147483647)]
 
 
-class CreateOrderRequest(BaseModel):
-    restaurant_id: UUID
-    delivery_address: str
-    items: list[CreateOrderItemRequest]
+class CreateOrderRequest(RequestDTO):
+    restaurant_id: UuidString
+    delivery_address: NonBlankText
+    items: Annotated[list[CreateOrderItemRequest], Field(min_length=1)]
 
 
-class UpdateOrderStatusRequest(BaseModel):
+class UpdateOrderStatusRequest(RequestDTO):
     status: OrderStatus
 
 
-class AssignCourierRequest(BaseModel):
-    courier_id: UUID
+class AssignCourierRequest(RequestDTO):
+    courier_id: UuidString
 
 
 class CourierOrderSummaryResponse(BaseModel):

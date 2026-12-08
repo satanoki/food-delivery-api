@@ -2,40 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-import pytest
-
-from app.domain.actor import Actor
 from app.domain.models import OrderStatus, UserRole
 from app.repository.postgres import create_repositories
-
-
-@pytest.fixture
-def accounts(pool):
-    repos = create_repositories(pool)
-    actors = {}
-    try:
-        for role in UserRole:
-            user = repos.users.create(
-                email=f"http-{uuid4()}@example.test", full_name=role.value,
-                password_hash="fixture-hash", role=role,
-            )
-            actors[role] = Actor(user.id, role)
-        yield actors
-    finally:
-        ids = [actor.id for actor in actors.values()]
-        with pool.connection() as conn:
-            for table in ("order_status_history", "order_items"):
-                conn.execute(
-                    f"DELETE FROM {table} WHERE order_id IN (SELECT id FROM orders WHERE customer_id = ANY(%s))",
-                    (ids,),
-                )
-            conn.execute("DELETE FROM orders WHERE customer_id = ANY(%s)", (ids,))
-            conn.execute(
-                "DELETE FROM menu_items WHERE restaurant_id IN "
-                "(SELECT id FROM restaurants WHERE owner_id = ANY(%s))", (ids,),
-            )
-            conn.execute("DELETE FROM restaurants WHERE owner_id = ANY(%s)", (ids,))
-            conn.execute("DELETE FROM users WHERE id = ANY(%s)", (ids,))
 
 
 def create_restaurant(client, use_actor, accounts, name):

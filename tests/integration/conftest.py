@@ -2,6 +2,7 @@ import os
 import socket
 from threading import Event, Thread
 from time import monotonic
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -9,8 +10,11 @@ import uvicorn
 
 from app.config import Settings
 from app.controller.dependencies import get_current_actor
+from app.domain.actor import Actor
+from app.domain.models import UserRole
 from app.main import create_app
 from app.repository.database import connect_database
+from app.repository.postgres import create_repositories
 
 
 @pytest.fixture(scope="session")
@@ -38,6 +42,35 @@ def pool(database_settings):
         yield database_pool
     finally:
         database_pool.close()
+
+
+@pytest.fixture
+def accounts(pool):
+    repos = create_repositories(pool)
+    actors = {}
+    try:
+        for role in UserRole:
+            user = repos.users.create(
+                email=f"http-{uuid4()}@example.test", full_name=role.value,
+                password_hash="fixture-hash", role=role,
+            )
+            actors[role] = Actor(user.id, role)
+        yield actors
+    finally:
+        ids = [actor.id for actor in actors.values()]
+        with pool.connection() as conn:
+            for table in ("order_status_history", "order_items"):
+                conn.execute(
+                    f"DELETE FROM {table} WHERE order_id IN (SELECT id FROM orders WHERE customer_id = ANY(%s))",
+                    (ids,),
+                )
+            conn.execute("DELETE FROM orders WHERE customer_id = ANY(%s)", (ids,))
+            conn.execute(
+                "DELETE FROM menu_items WHERE restaurant_id IN "
+                "(SELECT id FROM restaurants WHERE owner_id = ANY(%s))", (ids,),
+            )
+            conn.execute("DELETE FROM restaurants WHERE owner_id = ANY(%s)", (ids,))
+            conn.execute("DELETE FROM users WHERE id = ANY(%s)", (ids,))
 
 
 @pytest.fixture
