@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     db_name: str | None = None
     db_max_conns: int = Field(default=10, ge=1)
     db_host_port: int = Field(default=5432, ge=1, le=65535)
+    jwt_secret: SecretStr | None = None
+    jwt_ttl: int = Field(default=3600, ge=1, le=2**31 - 1)
 
     @model_validator(mode="after")
     def require_database_credentials(self) -> "Settings":
@@ -32,4 +34,7 @@ class Settings(BaseSettings):
             missing = [key.upper() for key, value in required.items() if not value or not value.strip()]
             if missing:
                 raise ValueError(f"Database configuration requires {', '.join(missing)}")
+        secret = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
+        if (self.db_host or secret) and len(secret.strip().encode("utf-8")) < 32:
+            raise ValueError("JWT_SECRET must contain at least 32 bytes")
         return self

@@ -26,9 +26,13 @@ class PostgresUserRepository(PostgresRepository[User]):
             (email, password_hash, full_name, role.value),
         )
 
-    def get_by_id(self, entity_id: UUID | str, *, for_share: bool = False) -> User:
+    def get_by_id(
+        self, entity_id: UUID | str, *, for_share: bool = False, for_update: bool = False,
+    ) -> User:
         query = f"SELECT {USER_COLUMNS} FROM users WHERE id = %s"
-        if for_share:
+        if for_update:
+            query += " FOR UPDATE"
+        elif for_share:
             query += " FOR SHARE"
         return self._one(query, (entity_id,))
 
@@ -54,6 +58,15 @@ class PostgresUserRepository(PostgresRepository[User]):
 
     def delete(self, entity_id: UUID | str) -> None:
         self._write("DELETE FROM users WHERE id = %s", (entity_id,))
+
+    def update_role(self, user_id: UUID, role: UserRole) -> User:
+        return self._one(
+            f"""
+            UPDATE users SET role = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s RETURNING {USER_COLUMNS}
+            """,
+            (role.value, user_id),
+        )
 
 
 class PostgresRestaurantRepository(PostgresRepository[Restaurant]):

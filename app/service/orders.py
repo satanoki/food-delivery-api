@@ -6,6 +6,7 @@ from app.domain.actor import Actor
 from app.domain.errors import ErrConflict, ErrForbidden, ErrInvalidInput
 from app.domain.models import Order, OrderItem, OrderStatus, UserRole
 from app.repository.interfaces import Repositories, RepositoryTransaction
+from app.service.auth import lock_actor
 
 PREVIOUS_STATUS = {
     OrderStatus.CONFIRMED: OrderStatus.PENDING,
@@ -81,7 +82,7 @@ class OrderService:
             raise ErrInvalidInput("Menu items must be unique within an order")
 
         with self.transaction() as repos:
-            repos.users.get_by_id(actor.id, for_share=True)
+            lock_actor(repos, actor)
             restaurant = repos.restaurants.get_by_id(restaurant_id, for_share=True)
             if not restaurant.is_active:
                 raise ErrConflict("Restaurant is inactive")
@@ -137,6 +138,7 @@ class OrderService:
         self, actor: Actor, order_id: UUID, status: OrderStatus,
     ) -> OrderDetails | DeliveryDetails:
         with self.transaction() as repos:
+            lock_actor(repos, actor)
             order = repos.orders.get_by_id(order_id, for_update=True)
             if status in STATUS_ROLES:
                 actor.require_role(*STATUS_ROLES[status])
@@ -153,7 +155,7 @@ class OrderService:
     def assign_courier(self, actor: Actor, order_id: UUID, courier_id: UUID) -> OrderDetails:
         actor.require_role(UserRole.ADMIN)
         with self.transaction() as repos:
-            courier = repos.users.get_by_id(courier_id, for_share=True)
+            courier = lock_actor(repos, actor, courier_id)[courier_id]
             order = repos.orders.get_by_id(order_id, for_update=True)
             if courier.role != UserRole.COURIER:
                 raise ErrInvalidInput("The assigned account must have the courier role")

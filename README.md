@@ -70,7 +70,7 @@ docker rm food-delivery-api-lab4
 
 ## ЛР №5. PostgreSQL и Docker Compose
 
-Если локального `.env` ещё нет, скопируйте `.env.example` и задайте собственный пароль вместо `change_me`. Используйте плагин `docker compose`.
+Если локального `.env` ещё нет, скопируйте `.env.example`, задайте пароль БД и сгенерируйте ключ JWT по инструкции ЛР №9. Используйте плагин `docker compose`.
 
 ```powershell
 docker compose up --build -d
@@ -120,7 +120,7 @@ python -m pytest -q
 
 ## ЛР 7. Сервисы и REST CRUD
 
-Контроллеры передают данные из DTO сервисам. Сервисы получают репозитории и фабрику транзакций через конструктор. На защищённых маршрутах до ЛР №9 обычный запуск возвращает `401`; HTTP-проверки подменяют `get_current_actor` только внутри тестового приложения.
+Контроллеры передают данные из DTO сервисам. Сервисы получают репозитории и фабрику транзакций через конструктор. HTTP-проверки ЛР №7 подменяют `get_current_actor` внутри тестового приложения, а проверки ЛР №9 проходят через Bearer JWT.
 
 | Метод | Путь относительно `/api/v1` | При успехе |
 |---|---|---|
@@ -211,6 +211,65 @@ curl.exe -i "$api/restaurants"
 | П8 | Отсутствующий ресторан дал `404 NOT_FOUND` |
 | П9 | При остановленной БД health дал `503`, каталог дал `500 INTERNAL_ERROR`. ID `b3c29f9d-654b-46c5-ae5d-8fa92b43b00f` совпал в заголовке, теле и записи со стеком ошибки. После запуска БД оба маршрута вернули `200` |
 
+## ЛР №9. Аутентификация и авторизация
+
+В локальном `.env` установите `JWT_SECRET` (случайный ключ не короче 32 байт) и `JWT_TTL` (срок действия, по умолчанию 3600 секунд). Для нового `.env` во время настройки замените пустое значение без вывода ключа в консоль:
+
+```powershell
+python -c "from pathlib import Path; from secrets import token_urlsafe; p = Path('.env'); text = p.read_text(encoding='utf-8-sig'); assert 'JWT_SECRET=' in text.splitlines(); p.write_text(text.replace('JWT_SECRET=\n', 'JWT_SECRET=' + token_urlsafe(48) + '\n', 1), encoding='utf-8')"
+```
+
+Регистрация создаёт только роль `user`. Email канонизируется, а пароль от 8 символов до 72 байт UTF-8 хэшируется bcrypt. Вход выдаёт JWT с ID, ролью, временем выпуска и сроком действия. После смены роли войдите заново. Отсутствующий или неверный токен даёт `401 UNAUTHORIZED`, недостаток прав — `403 FORBIDDEN`.
+
+| HTTP-операция | Доступ |
+|---|---|
+| Health, регистрация, вход, публичный список ресторанов и меню | Без токена |
+| Список и карточка ресторана в `/management/restaurants` | `restaurant` для своих ресторанов, `admin` для всех |
+| Создание и изменение ресторана | `admin` |
+| Чтение и изменение меню через `/management/restaurants` | `restaurant` для своих ресторанов, `admin` для всех |
+| Создание заказа | `user` |
+| Список и карточка заказа | `user` для своих, `restaurant` для своих ресторанов, `courier` для назначенных, `admin` для всех |
+| Отмена `PENDING` | `user` для своих, `admin` для всех |
+| Приготовление или доставка | `restaurant` для заказов своих ресторанов, `courier` для назначенных доставок |
+| Назначение курьера, изменение роли | `admin` |
+
+### Первый администратор
+
+Зарегистрируйте отдельный новый аккаунт с уникальным паролем. Из доверенной консоли оператора откройте PostgreSQL, подставив свои `DB_USER` и `DB_NAME`:
+
+```powershell
+docker compose exec db psql -U food_delivery -d food_delivery
+```
+
+```sql
+\prompt 'Email нового аккаунта: ' admin_email
+UPDATE users
+SET role = 'admin', updated_at = CURRENT_TIMESTAMP
+WHERE email = lower(btrim(:'admin_email')) AND role = 'user'
+RETURNING id, role;
+```
+
+Проверьте, что обновилась ровно одна строка, и выполните вход. Дальнейшие назначения ролей выполняются через `PATCH /api/v1/users/{userId}` с токеном администратора.
+
+```powershell
+$api = "http://localhost:8080/api/v1"
+$email = Read-Host "Email"
+$password = Read-Host "Пароль" -AsSecureString
+$body = @{email = $email; password = [System.Net.NetworkCredential]::new("", $password).Password}
+$headers = @{ Authorization = "Bearer " + (Invoke-RestMethod -Method Post "$api/auth/login" -ContentType "application/json" -Body ($body | ConvertTo-Json)).access_token }
+Invoke-RestMethod "$api/orders" -Headers $headers
+```
+
+Подготовьте тестовую БД по ЛР №6. Запустите только проверки безопасности командой `python -m pytest -q tests/integration/test_api_lab9.py` или весь набор командой `python -m pytest -q`. Установите `TEST_DB_NAME` перед запуском.
+
+| Приёмка ЛР №9 | Результат HTTP-проверки с PostgreSQL |
+|---|---|
+| П1, П2 | Регистрация вернула `201` с `Location` и без пароля или хэша. Повторный email дал `409 CONFLICT` |
+| П3, П4 | Неверный пароль дал общий `401 UNAUTHORIZED`, верные данные дали `200` с JWT |
+| П5, П6 | Без токена и с повреждённым токеном API вернул `401 UNAUTHORIZED` |
+| П7, П8 | Создание ресторана ролью `user` дало `403 FORBIDDEN`, ролью `admin` — `201` |
+| П9 | Получение чужого заказа дало `403 FORBIDDEN` |
+
 ## Прогресс
 
 | ЛР | Тема | Состояние |
@@ -223,5 +282,5 @@ curl.exe -i "$api/restaurants"
 | 6 | Репозитории и интеграционные тесты | Реализована |
 | 7 | Сервисы, CRUD и модульные тесты | Реализована |
 | 8 | Валидация и централизованные ошибки | Реализована |
-| 9 | Аутентификация, RBAC и Ownership | Запланирована |
+| 9 | Аутентификация, RBAC и Ownership | Реализована |
 | 10 | E2E, наблюдаемость и итоговая сборка | Запланирована |

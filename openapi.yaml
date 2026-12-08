@@ -77,7 +77,7 @@ paths:
       tags: [Auth]
       operationId: loginUser
       summary: Войти и получить JWT
-      description: Доступно аккаунтам всех ролей. Неверный email или пароль дают одно общее сообщение с кодом UNAUTHORIZED.
+      description: Доступно аккаунтам всех ролей. Неверный email или пароль дают одно общее сообщение с кодом UNAUTHORIZED. JWT содержит sub, role, iat и exp.
       security: []
       requestBody:
         required: true
@@ -638,7 +638,7 @@ paths:
       tags: [Users]
       operationId: updateUserRole
       summary: Изменить роль пользователя
-      description: Аккаунт имеет одну роль. Смена роли представителя, владеющего рестораном, либо клиента или курьера, участвующего в незавершённых заказах в своей роли, даёт 409.
+      description: Аккаунт имеет одну роль. Смена роли представителя, владеющего рестораном, либо клиента или курьера, участвующего в незавершённых заказах в своей роли, даёт 409. После смены роли пользователь входит заново.
       x-roles: [admin]
       requestBody:
         required: true

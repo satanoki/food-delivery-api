@@ -5,6 +5,7 @@ from app.domain.actor import Actor
 from app.domain.errors import ErrForbidden, ErrInvalidInput, ErrNotFound
 from app.domain.models import MenuItem, Restaurant, UserRole
 from app.repository.interfaces import Repositories, RepositoryTransaction
+from app.service.auth import lock_actor
 
 
 class CatalogService:
@@ -38,7 +39,7 @@ class CatalogService:
     ) -> Restaurant:
         actor.require_role(UserRole.ADMIN)
         with self.transaction() as repos:
-            self._check_owner(repos, owner_id)
+            self._check_owner(lock_actor(repos, actor, owner_id)[owner_id].role)
             return repos.restaurants.create(
                 owner_id=owner_id, name=name.strip(), address=address.strip(),
                 description=description, is_active=is_active,
@@ -62,7 +63,9 @@ class CatalogService:
             raise ErrInvalidInput("Provide at least one restaurant field")
         with self.transaction() as repos:
             if owner_id is not None:
-                self._check_owner(repos, owner_id)
+                self._check_owner(lock_actor(repos, actor, owner_id)[owner_id].role)
+            else:
+                lock_actor(repos, actor)
             restaurant = repos.restaurants.get_by_id(restaurant_id, for_update=True)
             updated = restaurant.model_copy(update=changes)
             repos.restaurants.update(updated)
@@ -83,6 +86,7 @@ class CatalogService:
         description: str | None, is_available: bool,
     ) -> MenuItem:
         with self.transaction() as repos:
+            lock_actor(repos, actor)
             self._managed_restaurant(repos, actor, restaurant_id, for_share=True)
             return repos.menu_items.create(
                 restaurant_id=restaurant_id, name=name.strip(), price=price,
@@ -94,6 +98,7 @@ class CatalogService:
         description: str | None, is_available: bool,
     ) -> MenuItem:
         with self.transaction() as repos:
+            lock_actor(repos, actor)
             self._managed_restaurant(repos, actor, restaurant_id, for_share=True)
             item = self._menu_item(repos, restaurant_id, item_id)
             repos.menu_items.update(item.model_copy(update={
@@ -104,13 +109,14 @@ class CatalogService:
 
     def delete_menu_item(self, actor: Actor, restaurant_id: UUID, item_id: UUID) -> None:
         with self.transaction() as repos:
+            lock_actor(repos, actor)
             self._managed_restaurant(repos, actor, restaurant_id, for_share=True)
             self._menu_item(repos, restaurant_id, item_id)
             repos.menu_items.delete(item_id)
 
     @staticmethod
-    def _check_owner(repos: Repositories, owner_id: UUID) -> None:
-        if repos.users.get_by_id(owner_id, for_share=True).role != UserRole.RESTAURANT:
+    def _check_owner(role: UserRole) -> None:
+        if role != UserRole.RESTAURANT:
             raise ErrInvalidInput("The owner must have the restaurant role")
 
     @staticmethod

@@ -1,9 +1,10 @@
 from decimal import Decimal
 from uuid import UUID
 
+from psycopg.rows import tuple_row
 from psycopg.sql import SQL
 
-from app.domain.models import Order, OrderItem, OrderStatus, OrderStatusChange
+from app.domain.models import Order, OrderItem, OrderStatus, OrderStatusChange, UserRole
 from app.repository.postgres.base import PostgresRepository, page_parameters
 
 ORDER_COLUMNS = "id, customer_id, restaurant_id, courier_id, status, delivery_address, created_at, updated_at"
@@ -64,6 +65,18 @@ class PostgresOrderRepository(PostgresRepository[Order]):
             "UPDATE orders SET courier_id = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s",
             (courier_id, order_id),
         )
+
+    def has_open_orders(self, user_id: UUID, role: UserRole) -> bool:
+        participant = SQL("customer_id") if role == UserRole.USER else SQL("courier_id")
+        query = SQL("""
+            SELECT EXISTS (
+                SELECT 1 FROM orders WHERE {} = %s AND status NOT IN ('CANCELLED', 'DELIVERED')
+            )
+        """).format(participant)
+        with self._cursor() as cursor:
+            cursor.row_factory = tuple_row
+            cursor.execute(query, (user_id,))
+            return cursor.fetchone()[0]
 
 
 class PostgresOrderItemRepository(PostgresRepository[OrderItem]):

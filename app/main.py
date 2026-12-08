@@ -7,12 +7,14 @@ from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings
+from app.controller.auth import router as auth_router
 from app.controller.catalog import router as catalog_router
 from app.controller.errors import configure_errors
 from app.controller.health import router as health_router
 from app.controller.orders import router as order_router
 from app.repository.database import connect_database, database_is_available
 from app.repository.postgres import create_repositories, repository_transaction
+from app.service.auth import AuthService
 from app.service.catalog import CatalogService
 from app.service.health import HealthService
 from app.service.orders import OrderService
@@ -27,10 +29,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             repos = create_repositories(pool) if pool is not None else None
             app.state.repositories = repos
+            app.state.auth_service = None
             app.state.catalog_service = None
             app.state.order_service = None
             if repos is not None:
                 transaction = partial(repository_transaction, pool)
+                app.state.auth_service = await run_in_threadpool(
+                    AuthService, repos, transaction, settings.jwt_secret.get_secret_value(),
+                    settings.jwt_ttl,
+                )
                 app.state.catalog_service = CatalogService(repos, transaction)
                 app.state.order_service = OrderService(repos, transaction)
             check_database = partial(database_is_available, pool) if pool is not None else None
@@ -43,8 +50,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await run_in_threadpool(pool.close)
 
     app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
-    configure_errors(app, database_password=settings.db_password)
+    configure_errors(app, secrets=(settings.db_password, settings.jwt_secret))
     app.include_router(health_router)
+    app.include_router(auth_router)
     app.include_router(catalog_router)
     app.include_router(order_router)
     return app

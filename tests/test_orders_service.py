@@ -34,6 +34,7 @@ def scenario():
 
 def test_order_uses_historical_price_and_initial_history(scenario):
     service, repos, actor, order = scenario
+    repos.users.get_by_id.return_value = Mock(role=actor.role)
     item_id = uuid4()
     repos.restaurants.get_by_id.return_value = Mock(is_active=True)
     repos.menu_items.get_by_id.return_value = Mock(
@@ -80,6 +81,7 @@ def test_order_rejects_invalid_items_before_writing(scenario, quantity, duplicat
 def test_status_transition_records_history_and_rejects_repeat(scenario, role, before, after):
     service, repos, customer, order = scenario
     actor = Actor(customer.id if role == UserRole.USER else uuid4(), role)
+    repos.users.get_by_id.return_value = Mock(role=actor.role)
     before, after = OrderStatus(before), OrderStatus(after)
     order = order.model_copy(update={
         "status": before, "courier_id": actor.id if role == UserRole.COURIER else None,
@@ -103,12 +105,17 @@ def test_status_transition_records_history_and_rejects_repeat(scenario, role, be
 def test_status_rejects_foreign_order_and_assignment_before_confirmation(scenario):
     service, repos, _, order = scenario
     repos.orders.get_by_id.return_value = order
-    repos.users.get_by_id.return_value = Mock(role=UserRole.COURIER)
+    customer = Actor(uuid4(), UserRole.USER)
+    admin = Actor(uuid4(), UserRole.ADMIN)
+    roles = {customer.id: customer.role, admin.id: admin.role}
+    repos.users.get_by_id.side_effect = lambda account_id, **_: Mock(
+        role=roles.get(account_id, UserRole.COURIER),
+    )
 
     with pytest.raises(ErrForbidden):
-        service.change_status(Actor(uuid4(), UserRole.USER), order.id, OrderStatus.CANCELLED)
+        service.change_status(customer, order.id, OrderStatus.CANCELLED)
     with pytest.raises(ErrConflict):
-        service.assign_courier(Actor(uuid4(), UserRole.ADMIN), order.id, uuid4())
+        service.assign_courier(admin, order.id, uuid4())
 
     repos.orders.update_status.assert_not_called()
     repos.orders.assign_courier.assert_not_called()

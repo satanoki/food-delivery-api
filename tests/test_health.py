@@ -1,3 +1,4 @@
+from secrets import token_urlsafe
 from uuid import UUID
 
 import pytest
@@ -60,7 +61,8 @@ def test_health_checks_database_on_every_request(path, monkeypatch):
     monkeypatch.setattr(main, "connect_database", lambda settings: pool)
     monkeypatch.setattr(main, "database_is_available", check_database)
     settings = Settings(
-        _env_file=None, db_host="db", db_user="test", db_password="test", db_name="test"
+        _env_file=None, db_host="db", db_user="test", db_password="test", db_name="test",
+        jwt_secret=token_urlsafe(48),
     )
 
     with TestClient(main.create_app(settings)) as client:

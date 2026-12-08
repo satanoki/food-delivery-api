@@ -1,8 +1,9 @@
 import os
 import socket
+from secrets import token_urlsafe
 from threading import Event, Thread
 from time import monotonic
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -45,19 +46,11 @@ def pool(database_settings):
 
 
 @pytest.fixture
-def accounts(pool):
-    repos = create_repositories(pool)
-    actors = {}
+def account_ids(pool):
+    ids = []
     try:
-        for role in UserRole:
-            user = repos.users.create(
-                email=f"http-{uuid4()}@example.test", full_name=role.value,
-                password_hash="fixture-hash", role=role,
-            )
-            actors[role] = Actor(user.id, role)
-        yield actors
+        yield ids
     finally:
-        ids = [actor.id for actor in actors.values()]
         with pool.connection() as conn:
             for table in ("order_status_history", "order_items"):
                 conn.execute(
@@ -71,6 +64,20 @@ def accounts(pool):
             )
             conn.execute("DELETE FROM restaurants WHERE owner_id = ANY(%s)", (ids,))
             conn.execute("DELETE FROM users WHERE id = ANY(%s)", (ids,))
+
+
+@pytest.fixture
+def accounts(pool, account_ids):
+    repos = create_repositories(pool)
+    actors = {}
+    for role in UserRole:
+        user = repos.users.create(
+            email=f"http-{uuid4()}@example.test", full_name=role.value,
+            password_hash="fixture-hash", role=role,
+        )
+        account_ids.append(user.id)
+        actors[role] = Actor(user.id, role)
+    return actors
 
 
 @pytest.fixture
@@ -96,3 +103,32 @@ def live_api(database_settings):
         finally:
             server.should_exit = True
             thread.join(timeout=10)
+
+
+@pytest.fixture
+def auth_api(live_api, pool, account_ids):
+    client, _ = live_api
+
+    def register(*, admin=False):
+        body = {
+            "email": f"http-{uuid4()}@example.test",
+            "full_name": "HTTP Test",
+            "password": token_urlsafe(24),
+        }
+        response = client.post("/api/v1/auth/register", json=body)
+        assert response.status_code == 201
+        account = response.json()
+        account_ids.append(UUID(account["id"]))
+        if admin:
+            create_repositories(pool).users.update_role(account["id"], UserRole.ADMIN)
+        return account, body, response
+
+    def login(body):
+        response = client.post("/api/v1/auth/login", json={
+            "email": body["email"], "password": body["password"],
+        })
+        assert response.status_code == 200
+        assert response.json()["token_type"] == "Bearer"
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return client, register, login
