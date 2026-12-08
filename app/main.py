@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import Settings
 from app.controller.health import router
 from app.repository.database import connect_database, database_is_available
+from app.repository.postgres import create_repositories
 from app.service.health import HealthService
 
 
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pool = await run_in_threadpool(connect_database, settings) if settings.db_host else None
         try:
+            app.state.repositories = create_repositories(pool) if pool is not None else None
             check_database = partial(database_is_available, pool) if pool is not None else None
             app.state.health_service = HealthService(
                 settings.app_name, settings.app_version, check_database
